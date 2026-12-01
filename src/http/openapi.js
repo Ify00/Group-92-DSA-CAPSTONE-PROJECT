@@ -23,6 +23,14 @@ const referenceParam = {
   schema: { type: 'string' },
 };
 
+const waitlistIdParam = {
+  name: 'id',
+  in: 'path',
+  required: true,
+  description: 'Waitlist entry id',
+  schema: { type: 'string' },
+};
+
 const errors = {
   validation: errorResponse('The input is missing or wrong.', ['VALIDATION', 'INVALID_JSON']),
   unauthenticated: errorResponse('No token, or the token is edited or expired.', ['UNAUTHENTICATED']),
@@ -51,7 +59,8 @@ export const openApiDocument = {
   tags: [
     { name: 'Accounts', description: 'Sign up, log in and say who you are.' },
     { name: 'Events', description: 'Organizers create and publish events. Anyone can search published ones.' },
-    { name: 'Bookings', description: 'Attendees book, pay and cancel. Only the person who made a booking can see or change it.' },
+    { name: 'Bookings', description: 'Attendees book, pay, preview refunds and cancel. Only the person who made a booking can see or change it.' },
+    { name: 'Waitlist', description: 'Attendees join a waitlist on sold-out tiers and accept timed seat offers.' },
     { name: 'System' },
   ],
   paths: {
@@ -311,24 +320,91 @@ export const openApiDocument = {
           402: errorResponse('The mock card was declined.', ['PAYMENT_DECLINED']),
           403: errors.forbidden,
           404: errors.notFound,
-          409: errorResponse('The booking is already paid or cancelled.', ['INVALID_TRANSITION']),
+          409: errorResponse('The booking is expired, already paid, or cancelled.', ['BOOKING_EXPIRED', 'INVALID_TRANSITION']),
+        },
+      },
+    },
+    '/api/bookings/{reference}/refund-preview': {
+      get: {
+        tags: ['Bookings'],
+        summary: 'Preview cancellation refund',
+        description: 'Shows how much will be refunded if this booking is cancelled now, without changing anything. (S09)',
+        operationId: 'refundPreview',
+        security: asUser,
+        parameters: [referenceParam],
+        responses: {
+          200: { description: 'The refund breakdown.', ...json(ref('RefundPreview')) },
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+          404: errors.notFound,
+          409: errorResponse('The event has started or the booking cannot be cancelled.', ['EVENT_STARTED', 'INVALID_TRANSITION']),
         },
       },
     },
     '/api/bookings/{reference}/cancel': {
       post: {
         tags: ['Bookings'],
-        summary: 'Cancel an unpaid booking',
-        description: 'Cancels a `pending` booking and gives its seats back. Paid bookings need a refund, which arrives in Build 8.',
+        summary: 'Cancel a booking',
+        description: 'Cancels a `pending` or `paid` booking, applies the refund policy for paid bookings, and releases or offers freed seats exactly once. (S09)',
         operationId: 'cancel',
         security: asUser,
         parameters: [referenceParam],
         responses: {
-          200: { description: 'The booking, now cancelled.', ...json(ref('Booking')) },
+          200: { description: 'The booking, now cancelled or refunded.', ...json(ref('Booking')) },
           401: errors.unauthenticated,
           403: errors.forbidden,
           404: errors.notFound,
-          409: errorResponse('The booking is paid or already cancelled.', ['INVALID_STATE', 'INVALID_TRANSITION']),
+          409: errorResponse('The event has started or the booking is already cancelled/refunded.', ['EVENT_STARTED', 'INVALID_TRANSITION']),
+        },
+      },
+    },
+    '/api/waitlist': {
+      get: {
+        tags: ['Waitlist'],
+        summary: 'My waitlist entries',
+        description: 'Returns the attendee\'s waitlist entries and active timed offers. (S11, S12)',
+        operationId: 'listMyWaitlist',
+        security: asUser,
+        responses: {
+          200: {
+            description: 'Your waitlist entries.',
+            ...json({ type: 'object', properties: { entries: { type: 'array', items: ref('WaitlistEntryWithEvent') } } }),
+          },
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+        },
+      },
+      post: {
+        tags: ['Waitlist'],
+        summary: 'Join a waitlist',
+        description: 'Joins the FIFO waitlist for a sold-out ticket tier. (S11)',
+        operationId: 'joinWaitlist',
+        security: asUser,
+        requestBody: { required: true, ...json(ref('NewWaitlistEntry')) },
+        responses: {
+          201: { description: 'The new waitlist entry.', ...json(ref('WaitlistEntry')) },
+          400: errors.validation,
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+          404: errors.notFound,
+          409: errorResponse('Seats are still available, the event is not published, or you are already on the waitlist.', ['NOT_SOLD_OUT', 'ALREADY_ON_WAITLIST', 'INVALID_STATE']),
+        },
+      },
+    },
+    '/api/waitlist/{id}/accept': {
+      post: {
+        tags: ['Waitlist'],
+        summary: 'Accept a waitlist offer',
+        description: 'Converts an active timed waitlist offer into a pending booking before the deadline expires. (S12)',
+        operationId: 'acceptWaitlistOffer',
+        security: asUser,
+        parameters: [waitlistIdParam],
+        responses: {
+          201: { description: 'The new pending booking created from the held seats.', ...json(ref('Booking')) },
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+          404: errors.notFound,
+          409: errorResponse('The offer has expired or is not active.', ['OFFER_EXPIRED', 'INVALID_STATE']),
         },
       },
     },
@@ -475,7 +551,64 @@ export const openApiDocument = {
           createdAt: { type: 'string', format: 'date-time' },
           paidAt: { type: 'string', format: 'date-time' },
           cancelledAt: { type: 'string', format: 'date-time' },
+          refundAmountCents: { type: 'integer' },
+          refundedAt: { type: 'string', format: 'date-time' },
+          expiredAt: { type: 'string', format: 'date-time' },
         },
+      },
+      RefundPreview: {
+        type: 'object',
+        properties: {
+          reference: { type: 'string' },
+          status: { type: 'string', enum: ['pending', 'paid'] },
+          amountCents: { type: 'integer' },
+          refundAmountCents: { type: 'integer' },
+          percentage: { type: 'integer', enum: [0, 50, 100] },
+        },
+      },
+      NewWaitlistEntry: {
+        type: 'object',
+        required: ['tierId'],
+        properties: {
+          tierId: { type: 'string' },
+          quantity: { type: 'integer', minimum: 1, maximum: 10, default: 1 },
+        },
+      },
+      WaitlistEntry: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          tierId: { type: 'string' },
+          eventId: { type: 'string' },
+          quantity: { type: 'integer' },
+          status: { type: 'string', enum: ['waiting', 'offered', 'accepted', 'expired'] },
+          createdAt: { type: 'string', format: 'date-time' },
+          offeredAt: { type: 'string', format: 'date-time' },
+          expiresAt: { type: 'string', format: 'date-time' },
+          acceptedAt: { type: 'string', format: 'date-time' },
+          bookingReference: { type: 'string' },
+        },
+      },
+      WaitlistEntryWithEvent: {
+        allOf: [
+          ref('WaitlistEntry'),
+          {
+            type: 'object',
+            properties: {
+              tierName: { type: 'string' },
+              priceCents: { type: 'integer' },
+              event: {
+                type: 'object',
+                properties: {
+                  title: { type: 'string' },
+                  city: { type: 'string' },
+                  venue: { type: 'string' },
+                  startsAt: { type: 'string', format: 'date-time' },
+                },
+              },
+            },
+          },
+        ],
       },
     },
   },

@@ -373,7 +373,7 @@ for (const [name, makeRepository] of Object.entries(REPOSITORIES)) {
       });
     });
 
-    describe('cancel an unpaid booking', () => {
+    describe('cancel a booking', () => {
       it('cancels a pending booking and frees its seats', async () => {
         const { event, tier } = await publishedEventWithTier({ capacity: 3 });
         const booking = (await book(ADA, tier.id, 3)).body;
@@ -382,11 +382,17 @@ for (const [name, makeRepository] of Object.entries(REPOSITORIES)) {
         assert.equal((await call('GET', `/api/events/${event.id}`)).body.tiers[0].seatsLeft, 3);
       });
 
-      it('refuses to cancel a paid booking for now, and a booking twice', async () => {
-        const { tier } = await publishedEventWithTier({ capacity: 3 });
+      it('cancels a paid booking with refund and refuses cancelling a booking twice', async () => {
+        const futureStart = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString();
+        const { event, tier } = await publishedEventWithTier({ priceCents: 2500, capacity: 3 }, { startsAt: futureStart });
         const paid = (await book(ADA, tier.id, 1)).body;
         await pay(ADA, paid.reference);
-        assertError(await call('POST', `/api/bookings/${paid.reference}/cancel`, { user: ADA }), 409, 'INVALID_STATE');
+        const cancelledPaid = await call('POST', `/api/bookings/${paid.reference}/cancel`, { user: ADA });
+        assert.equal(cancelledPaid.status, 200);
+        assert.equal(cancelledPaid.body.status, 'refunded');
+        assert.equal(cancelledPaid.body.refundAmountCents, 2500);
+        assert.equal((await call('GET', `/api/events/${event.id}`)).body.tiers[0].seatsLeft, 3);
+        assertError(await call('POST', `/api/bookings/${paid.reference}/cancel`, { user: ADA }), 409, 'INVALID_TRANSITION');
 
         const pending = (await book(ADA, tier.id, 1)).body;
         await call('POST', `/api/bookings/${pending.reference}/cancel`, { user: ADA });

@@ -93,8 +93,34 @@ export async function pay(reference, paymentToken) {
 }
 
 // GET /api/bookings -> { bookings: [...] }, newest first, only the caller's own
-export function listMyBookings() {
-  return request('/api/bookings');
+export async function listMyBookings() {
+  const data = await request('/api/bookings');
+  return { ...data, bookings: data.bookings.map(withHold) };
+}
+
+// GET /api/bookings/:reference/refund-preview -> { reference, status, amountCents, refundAmountCents, percentage }
+export function getRefundPreview(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/refund-preview`);
+}
+
+// POST /api/bookings/:reference/cancel -> cancelled or refunded booking
+export function cancelBooking(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, { method: 'POST' });
+}
+
+// POST /api/waitlist -> new waitlist entry
+export function joinWaitlist({ tierId, quantity = 1 }) {
+  return request('/api/waitlist', { method: 'POST', body: { tierId, quantity } });
+}
+
+// GET /api/waitlist -> { entries: [...] }
+export function listMyWaitlist() {
+  return request('/api/waitlist');
+}
+
+// POST /api/waitlist/:id/accept -> new pending booking created from the held seats
+export async function acceptWaitlistOffer(id) {
+  return withHold(await request(`/api/waitlist/${encodeURIComponent(id)}/accept`, { method: 'POST' }));
 }
 
 // ---- organizer ----
