@@ -29,6 +29,10 @@
       "description": "Attendees join a waitlist on sold-out tiers and accept timed seat offers."
     },
     {
+      "name": "Check-in",
+      "description": "Staff scan signed QR tickets at the door."
+    },
+    {
       "name": "System"
     }
   ],
@@ -145,6 +149,16 @@
           },
           "401": {
             "description": "Wrong email or password. Possible codes: `INVALID_CREDENTIALS`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many login attempts from this IP. Possible codes: `RATE_LIMITED`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1414,6 +1428,103 @@
           }
         }
       }
+    },
+    "/api/checkin": {
+      "post": {
+        "tags": [
+          "Check-in"
+        ],
+        "summary": "Scan and check in a QR ticket",
+        "description": "Verifies a signed QR ticket token and atomically marks the paid booking as `checked_in`. Staff role only. (S14, S15)",
+        "operationId": "checkIn",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckinRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ticket verified and admitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckinResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing, malformed, tampered, or wrongly signed ticket token. Possible codes: `VALIDATION`, `INVALID_TICKET`, `INVALID_JSON`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or the token is edited or expired. Possible codes: `UNAUTHENTICATED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Your role is not allowed to do this, or the thing is not yours. Possible codes: `FORBIDDEN`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It does not exist (or is a draft you cannot see). Possible codes: `NOT_FOUND`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Ticket already scanned, wrong event, or booking is not paid. Possible codes: `DUPLICATE_SCAN`, `WRONG_EVENT`, `INVALID_STATE`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many check-in attempts from this IP. Possible codes: `RATE_LIMITED`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1773,6 +1884,63 @@
           "expiredAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "checkedInAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ticketToken": {
+            "type": "string",
+            "description": "HMAC-signed QR token included for paid and checked-in bookings."
+          }
+        }
+      },
+      "CheckinRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Signed ticket token from the QR code."
+          },
+          "eventId": {
+            "type": "string",
+            "description": "Optional event id the staff member is staffing at this door."
+          }
+        }
+      },
+      "CheckinResult": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "tierId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "checked_in"
+            ]
+          },
+          "checkedInAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "eventTitle": {
+            "type": "string"
+          },
+          "tierName": {
+            "type": "string"
           }
         }
       },

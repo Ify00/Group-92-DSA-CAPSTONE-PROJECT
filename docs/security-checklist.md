@@ -1,0 +1,17 @@
+# Security Checklist
+
+A summary of the threats this Event Ticketing platform defends against and where each control lives.
+
+| Area | What we protect against | How it is enforced |
+|---|---|---|
+| **Password storage** | Credential leaks if the database is exposed | Passwords are salted and hashed with `crypto.scrypt` (`src/lib/password.js`) and never returned in API responses. Login performs a dummy hash check on unknown emails and returns an identical `INVALID_CREDENTIALS` error to prevent account enumeration. |
+| **Login token signing** | Forged sessions, role escalation, `alg: "none"` bypass | HS256 JWT tokens signed with `AUTH_SECRET` and verified in constant time with `crypto.timingSafeEqual` (`src/lib/token.js`). Tokens carry an explicit expiry (`exp`). |
+| **QR ticket signing & separate secrets** | Forged or tampered QR tickets, cross-purpose token reuse | Ticket tokens are signed with HMAC-SHA256 using a dedicated `TICKET_SECRET` separate from `AUTH_SECRET`, verified with `timingSafeEqual` (`src/lib/ticketToken.js`). No default secret exists in `ticketToken.js`. |
+| **No PII in QR codes** | Exposure of attendee personal data if a QR code is photographed or intercepted | QR payloads contain **only** `{ ref, iat }` (booking reference and issued-at timestamp) — never names, emails, or user IDs (`src/lib/ticketToken.js`). |
+| **Atomic database state transitions** | Overselling the last seat, double-refunds/double-seat-release, simultaneous door check-ins | Single conditional SQL `UPDATE` statements (`reserveSeats`, `transitionBookingStatus`, `transitionWaitlistStatus`, `checkInBooking` in `src/repositories/sqlite.js`) backed by SQLite `CHECK`, `UNIQUE`, and `FOREIGN KEY` constraints (`src/db/schema.sql`). |
+| **RBAC & resource ownership** | Attendees creating events, organizers booking tickets, non-staff scanning doors, reading/cancelling others' bookings | Every protected route enforces role guards (`src/http/guards.js`, `src/http/routes.js`) and services verify ownership (`organizerId`, `userId`) on the server. UI visibility is convenience only. |
+| **SQL injection** | Malicious SQL in search queries, titles, emails, or references | All SQLite queries use prepared statements with `?` placeholders (`src/repositories/sqlite.js`), never string concatenation. |
+| **HTTP security headers** | XSS via inline scripts, MIME sniffing, clickjacking, referrer leakage | Every response includes `Content-Security-Policy` (`script-src 'self'`, `frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `X-Frame-Options: DENY` (`src/http/securityHeaders.js`, `src/http/app.js`). |
+| **Rate limiting** | Credential stuffing on login and brute-force scanning at check-in | Per-IP fixed-window rate limiters (`src/lib/rateLimit.js`) guard `POST /api/auth/login` and `POST /api/checkin`, returning `429 RATE_LIMITED` when exceeded. Client IP is read from `request.socket.remoteAddress` rather than trusting unverified forwarding headers. |
+| **Path traversal** | Reading files outside `public/` via `../` or symlinks | `servePublicFile` resolves both logical and `realpath` paths and verifies the target stays strictly within `public/` (`src/http/app.js`). |
+| **Secrets management** | Hardcoded credentials committed to Git | Secrets come only from environment variables (`AUTH_SECRET`, `TICKET_SECRET` in `src/config.js`), `.env` is ignored by `.gitignore`, and `.env.example` holds placeholder text only. |

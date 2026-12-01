@@ -16,13 +16,9 @@ import { calculateRefund } from '../domain/refundPolicy.js';
 import { requireQuantity, requireText, soldOutError } from '../domain/validation.js';
 import { DEFAULT_HOLD_DURATION_MS } from '../jobs/maintenance.js';
 import { systemClock } from '../lib/clock.js';
+import { signTicketToken } from '../lib/ticketToken.js';
 import { requireActor } from './eventService.js';
 import { createSeatService } from './seatService.js';
-
-function toPublicBooking(booking) {
-  const { id, userId, chargeId, ...visible } = booking;
-  return visible;
-}
 
 export function createBookingService({
   repository,
@@ -31,6 +27,7 @@ export function createBookingService({
   clock,
   now,
   holdDurationMs = DEFAULT_HOLD_DURATION_MS,
+  ticketSecret,
 }) {
   const currentClock =
     clock ??
@@ -38,6 +35,18 @@ export function createBookingService({
       ? { now: () => now(), nowMs: () => now().getTime() }
       : systemClock);
   const seats = seatService ?? createSeatService({ repository, clock: currentClock });
+
+  function toPublicBooking(booking) {
+    const { id, userId, chargeId, ...visible } = booking;
+    if (ticketSecret && (booking.status === 'paid' || booking.status === 'checked_in')) {
+      const issuedAtMs = booking.paidAt ? new Date(booking.paidAt).getTime() : currentClock.nowMs();
+      return {
+        ...visible,
+        ticketToken: signTicketToken(booking.reference, ticketSecret, { now: () => issuedAtMs }),
+      };
+    }
+    return visible;
+  }
 
   async function getOwnBooking(actorId, reference) {
     const booking = await repository.findBookingByReference(String(reference).toUpperCase());

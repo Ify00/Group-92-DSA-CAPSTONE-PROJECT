@@ -61,6 +61,7 @@ export const openApiDocument = {
     { name: 'Events', description: 'Organizers create and publish events. Anyone can search published ones.' },
     { name: 'Bookings', description: 'Attendees book, pay, preview refunds and cancel. Only the person who made a booking can see or change it.' },
     { name: 'Waitlist', description: 'Attendees join a waitlist on sold-out tiers and accept timed seat offers.' },
+    { name: 'Check-in', description: 'Staff scan signed QR tickets at the door.' },
     { name: 'System' },
   ],
   paths: {
@@ -99,6 +100,7 @@ export const openApiDocument = {
         responses: {
           200: { description: 'The user and a signed token.', ...json(ref('AuthResult')) },
           401: errorResponse('Wrong email or password.', ['INVALID_CREDENTIALS']),
+          429: errorResponse('Too many login attempts from this IP.', ['RATE_LIMITED']),
         },
       },
     },
@@ -408,6 +410,25 @@ export const openApiDocument = {
         },
       },
     },
+    '/api/checkin': {
+      post: {
+        tags: ['Check-in'],
+        summary: 'Scan and check in a QR ticket',
+        description: 'Verifies a signed QR ticket token and atomically marks the paid booking as `checked_in`. Staff role only. (S14, S15)',
+        operationId: 'checkIn',
+        security: asUser,
+        requestBody: { required: true, ...json(ref('CheckinRequest')) },
+        responses: {
+          200: { description: 'Ticket verified and admitted.', ...json(ref('CheckinResult')) },
+          400: errorResponse('Missing, malformed, tampered, or wrongly signed ticket token.', ['VALIDATION', 'INVALID_TICKET', 'INVALID_JSON']),
+          401: errors.unauthenticated,
+          403: errors.forbidden,
+          404: errors.notFound,
+          409: errorResponse('Ticket already scanned, wrong event, or booking is not paid.', ['DUPLICATE_SCAN', 'WRONG_EVENT', 'INVALID_STATE']),
+          429: errorResponse('Too many check-in attempts from this IP.', ['RATE_LIMITED']),
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -554,6 +575,29 @@ export const openApiDocument = {
           refundAmountCents: { type: 'integer' },
           refundedAt: { type: 'string', format: 'date-time' },
           expiredAt: { type: 'string', format: 'date-time' },
+          checkedInAt: { type: 'string', format: 'date-time' },
+          ticketToken: { type: 'string', description: 'HMAC-signed QR token included for paid and checked-in bookings.' },
+        },
+      },
+      CheckinRequest: {
+        type: 'object',
+        required: ['token'],
+        properties: {
+          token: { type: 'string', description: 'Signed ticket token from the QR code.' },
+          eventId: { type: 'string', description: 'Optional event id the staff member is staffing at this door.' },
+        },
+      },
+      CheckinResult: {
+        type: 'object',
+        properties: {
+          reference: { type: 'string' },
+          eventId: { type: 'string' },
+          tierId: { type: 'string' },
+          quantity: { type: 'integer' },
+          status: { type: 'string', enum: ['checked_in'] },
+          checkedInAt: { type: 'string', format: 'date-time' },
+          eventTitle: { type: 'string' },
+          tierName: { type: 'string' },
         },
       },
       RefundPreview: {

@@ -19,6 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import { acceptWaitlistOffer, cancelBooking, getRefundPreview, pay } from '../api/api.js';
+import TicketQr from '../components/TicketQr.jsx';
 import { useCountdown } from '../hooks/useCountdown.js';
 import { useMyBookings } from '../hooks/useMyBookings.js';
 import { useMyWaitlist } from '../hooks/useMyWaitlist.js';
@@ -247,6 +248,14 @@ export default function MyTickets() {
                         <Typography variant="body2" color="info.main" sx={{ mt: 0.5 }}>
                           Refunded {formatMoney(b.refundAmountCents)}
                         </Typography>
+                      )}
+                      {b.status === 'checked_in' && b.checkedInAt && (
+                        <Typography variant="body2" color="success.main" sx={{ mt: 0.5 }}>
+                          Checked in at {formatDate(b.checkedInAt)}
+                        </Typography>
+                      )}
+                      {(b.status === 'paid' || b.status === 'checked_in') && b.ticketToken && (
+                        <TicketQr token={b.ticketToken} reference={b.reference} />
                       )}
                     </div>
                     <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>

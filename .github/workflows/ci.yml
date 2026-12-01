@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: event-ui/package-lock.json
+
+      - name: Run backend tests
+        run: npm test
+
+      - name: Install and build event-ui
+        run: npm --prefix event-ui ci && npm --prefix event-ui run build

@@ -110,6 +110,12 @@ export function createMemoryRepository() {
       bookings.set(reference, copy(next));
       return copy(next);
     },
+    async checkInBooking(reference, checkedInAt) {
+      const existing = bookings.get(reference);
+      if (!existing || existing.status !== 'paid') return false;
+      bookings.set(reference, copy({ ...existing, status: 'checked_in', checkedInAt }));
+      return true;
+    },
 
     async insertWaitlistEntry(entry) {
       const duplicate = [...waitlistEntries.values()].some(
