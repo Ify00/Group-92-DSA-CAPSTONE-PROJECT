@@ -29,5 +29,17 @@ export function openDatabase(path = MEMORY) {
   // NOT EXISTS does not change an existing table, so add the column here.
   const userColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
   if (!userColumns.includes('password_hash')) db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+
+  // Build 8: databases created before Build 8 lack refund and expiry columns on bookings.
+  const bookingColumns = db.prepare('PRAGMA table_info(bookings)').all().map((column) => column.name);
+  if (!bookingColumns.includes('refund_amount_cents')) {
+    db.exec('ALTER TABLE bookings ADD COLUMN refund_amount_cents INTEGER');
+  }
+  if (!bookingColumns.includes('refunded_at')) {
+    db.exec('ALTER TABLE bookings ADD COLUMN refunded_at TEXT');
+  }
+  if (!bookingColumns.includes('expired_at')) {
+    db.exec('ALTER TABLE bookings ADD COLUMN expired_at TEXT');
+  }
   return db;
 }

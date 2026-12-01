@@ -3,33 +3,64 @@ import { pathToFileURL } from 'node:url';
 import { createAppServer } from './http/app.js';
 import { Router } from './http/router.js';
 import { registerApiRoutes } from './http/routes.js';
+import { createMaintenanceJob, DEFAULT_HOLD_DURATION_MS } from './jobs/maintenance.js';
+import { systemClock } from './lib/clock.js';
 import { createMockPaymentGateway } from './lib/mockPaymentGateway.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
+import { createAuthService } from './services/authService.js';
 import { createBookingService } from './services/bookingService.js';
 import { createEventService } from './services/eventService.js';
-import { AUTH_SECRET, DATABASE_PATH, PORT } from './config.js';
-import { createAuthService } from './services/authService.js';
+import { createSeatService, DEFAULT_OFFER_DURATION_MS } from './services/seatService.js';
+import { createWaitlistService } from './services/waitlistService.js';
+import { AUTH_SECRET, DATABASE_PATH, MAINTENANCE_INTERVAL_MS, PORT } from './config.js';
 
 // The one place where the layers are wired together. Tests call this too, and
-// can pass in their own repository or payment gateway. With no repository, it
-// uses an empty SQLite database in memory.
+// can pass in their own repository, payment gateway, or controllable clock.
+// With no repository, it uses an empty SQLite database in memory.
 export function createTicketingServer({
   repository = createSqliteRepository(),
   paymentGateway = createMockPaymentGateway(),
   // The secret that signs login tokens. Tests pass their own.
   authSecret = AUTH_SECRET ?? randomBytes(32).toString('hex'),
+  clock = systemClock,
+  holdDurationMs = DEFAULT_HOLD_DURATION_MS,
+  offerDurationMs = DEFAULT_OFFER_DURATION_MS,
+  maintenanceIntervalMs = 0,
 } = {}) {
+  const nowMs = () => clock.nowMs();
+  const seatService = createSeatService({ repository, clock, offerDurationMs });
   const eventService = createEventService({ repository });
-  const bookingService = createBookingService({ repository, paymentGateway });
-  const authService = createAuthService({ repository, authSecret });
-  const router = registerApiRoutes(new Router(), { eventService, bookingService, authService, authSecret });
-  return createAppServer({ router });
+  const bookingService = createBookingService({ repository, paymentGateway, seatService, clock, holdDurationMs });
+  const waitlistService = createWaitlistService({ repository, seatService, clock });
+  const authService = createAuthService({ repository, authSecret, now: nowMs });
+  const maintenance = createMaintenanceJob({ repository, seatService, clock, holdDurationMs });
+
+  const router = registerApiRoutes(new Router(), {
+    eventService,
+    bookingService,
+    waitlistService,
+    authService,
+    authSecret,
+    now: nowMs,
+  });
+  const server = createAppServer({ router });
+  server.maintenance = maintenance;
+
+  if (maintenanceIntervalMs > 0) {
+    const timer = setInterval(() => {
+      maintenance.run().catch(() => {});
+    }, maintenanceIntervalMs);
+    timer.unref();
+    server.on('close', () => clearInterval(timer));
+  }
+
+  return server;
 }
 
 // The real server keeps its data in a SQLite file, so it survives a restart.
 export function startServer(port = PORT, databasePath = DATABASE_PATH) {
   const repository = createSqliteRepository({ path: databasePath });
-  const server = createTicketingServer({ repository });
+  const server = createTicketingServer({ repository, maintenanceIntervalMs: MAINTENANCE_INTERVAL_MS });
   server.on('close', () => repository.close());
   server.listen(port, () => {
     console.log(`Event ticketing server listening on port ${port}`);
