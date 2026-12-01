@@ -41,5 +41,8 @@ export function openDatabase(path = MEMORY) {
   if (!bookingColumns.includes('expired_at')) {
     db.exec('ALTER TABLE bookings ADD COLUMN expired_at TEXT');
   }
+  if (!bookingColumns.includes('checked_in_at')) {
+    db.exec('ALTER TABLE bookings ADD COLUMN checked_in_at TEXT');
+  }
   return db;
 }

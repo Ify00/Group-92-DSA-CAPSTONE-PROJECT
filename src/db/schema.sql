@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   cancelled_at         TEXT,
   refund_amount_cents  INTEGER CHECK (refund_amount_cents IS NULL OR (typeof(refund_amount_cents) = 'integer' AND refund_amount_cents >= 0)),
   refunded_at          TEXT,
-  expired_at           TEXT
+  expired_at           TEXT,
+  checked_in_at        TEXT
 );
 
 -- Build 8: FIFO waitlist with timed offers. While an entry is 'offered', its

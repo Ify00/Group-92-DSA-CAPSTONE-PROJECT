@@ -61,6 +61,7 @@ const toBooking = (row) =>
     refundAmountCents: row.refund_amount_cents,
     refundedAt: row.refunded_at,
     expiredAt: row.expired_at,
+    checkedInAt: row.checked_in_at,
   });
 
 const toWaitlistEntry = (row) =>
@@ -150,6 +151,13 @@ export function createSqliteRepository({ path, db = openDatabase(path) } = {}) {
            refunded_at = COALESCE(?, refunded_at),
            expired_at = COALESCE(?, expired_at)
        WHERE reference = ? AND status = ?`,
+    ),
+    // Build 9: atomic check-in. Two staff scanning the same ticket at the exact
+    // same moment cannot both see status = 'paid' and win this UPDATE.
+    checkInBooking: db.prepare(
+      `UPDATE bookings
+       SET status = 'checked_in', checked_in_at = ?
+       WHERE reference = ? AND status = 'paid'`,
     ),
 
     insertWaitlistEntry: db.prepare(
@@ -312,6 +320,9 @@ export function createSqliteRepository({ path, db = openDatabase(path) } = {}) {
         expectedStatus,
       );
       return result.changes === 1 ? findBooking(reference) : undefined;
+    },
+    async checkInBooking(reference, checkedInAt) {
+      return sql.checkInBooking.run(checkedInAt, reference).changes === 1;
     },
 
     async insertWaitlistEntry(entry) {

@@ -145,3 +145,13 @@ export function publishEvent(eventId) {
 export function unpublishEvent(eventId) {
   return request(`/api/events/${encodeURIComponent(eventId)}/unpublish`, { method: 'POST' });
 }
+
+// ---- staff ----
+
+// POST /api/checkin -> checked-in booking summary
+export function checkIn({ token, eventId }) {
+  return request('/api/checkin', {
+    method: 'POST',
+    body: eventId ? { token, eventId } : { token },
+  });
+}

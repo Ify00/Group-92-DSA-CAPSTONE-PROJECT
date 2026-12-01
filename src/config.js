@@ -17,5 +17,9 @@ export const DATABASE_PATH = process.env.DATABASE_PATH || DEFAULT_DATABASE_PATH;
 // a restart.
 export const AUTH_SECRET = process.env.AUTH_SECRET || undefined;
 
+// Build 9: separate secret for signing QR ticket tokens. Never reuse AUTH_SECRET
+// and never commit a real value.
+export const TICKET_SECRET = process.env.TICKET_SECRET || undefined;
+
 // Build 8: how often the server expires overdue pending holds and waitlist offers.
 export const MAINTENANCE_INTERVAL_MS = 30 * 1000;
