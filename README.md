@@ -22,7 +22,7 @@ The finished project has a website (HTML, CSS, JavaScript), a JavaScript API, an
 
 ## Account Creation
 
-| **Develop and secret code generator for the Orgnizer and Staff account creation.
+| **Develop and secret code generator for the Orgnizers and Staff account creation.
 | **Public account creation. Make the attendee register their account and block the access to assigned them the role of Orgernizer and Staff.
 
 ## How the course works
