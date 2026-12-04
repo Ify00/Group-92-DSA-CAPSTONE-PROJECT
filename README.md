@@ -1,4 +1,4 @@
-# Event Ticketing and Booking: Course Capstone.
+# Event Ticketing and Booking: Course Capstone
 
 **Organizers publish events. Attendees buy tickets. Staff check people in with QR codes.**
 
@@ -19,6 +19,11 @@ You will build a full-stack ticketing platform over nine weekly Build sessions, 
 | **Staff** | Scan tickets at the door for events they are assigned to. Nothing else. |
 
 The finished project has a website (HTML, CSS, JavaScript), a JavaScript API, and a database. Payments are simulated: no real money moves.
+
+## Account Creation
+
+| **Develop and secret code generator for the Orgnizer and Staff account creation.
+| **Public account creation. Make the attendee register their account and block the access to assigned them the role of Orgernizer and Staff.
 
 ## How the course works
 
