@@ -1,4 +1,4 @@
-# Event Ticketing and Booking: Course Capstone
+# Event Ticketing and Booking: Course Capstone.
 
 **Organizers publish events. Attendees buy tickets. Staff check people in with QR codes.**
 
