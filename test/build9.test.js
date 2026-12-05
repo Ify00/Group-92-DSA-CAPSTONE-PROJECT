@@ -33,7 +33,17 @@ describe('ticketToken signing and verification', () => {
   });
 
   it('rejects tampered payloads, altered signatures, wrong secret, and junk input', () => {
-    const valid = signTicketToken('A4WMMBBT', TICKET_SECRET, { now: () => 1_796_126_400_000 });
+    const valid = signTicketToken('A4WMMBBT', TICKET_SECRET, { now: () => 1_796_126_400_000 + 5 * 60 * 1000,});
+
+    assert.equal(
+      verifyTicketToken(futureToken, TICKET_SECRET, { now: () => 1_796_126_400_000 }),
+      null,
+    );
+
+    assert.equal(res.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+
+
+
     const [payload, signature] = valid.split('.');
 
     const tamperedPayload = Buffer.from(JSON.stringify({ ref: 'ZZZZZZZZ', iat: 1_796_126_400 })).toString('base64url');
