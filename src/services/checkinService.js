@@ -22,7 +22,7 @@ export function createCheckinService({ repository, ticketSecret, clock = systemC
         throw new DomainError('INVALID_TICKET', 'Invalid or forged ticket code');
       }
 
-      const claims = verifyTicketToken(rawToken, ticketSecret);
+      const claims = verifyTicketToken(rawToken, ticketSecret, { now: () => clock.nowMs() });
       if (!claims) {
         throw new DomainError('INVALID_TICKET', 'Invalid or forged ticket code');
       }

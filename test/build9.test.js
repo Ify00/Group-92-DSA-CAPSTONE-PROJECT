@@ -23,7 +23,7 @@ const BASE_TIME = '2026-12-01T12:00:00.000Z';
 describe('ticketToken signing and verification', () => {
   it('signs and verifies a booking reference with only ref and iat (no PII)', () => {
     const token = signTicketToken('a4wmmbbt', TICKET_SECRET, { now: () => 1_796_126_400_000 });
-    const claims = verifyTicketToken(token, TICKET_SECRET);
+    const claims = verifyTicketToken(token, TICKET_SECRET, { now: () => 1_796_126_400_000 });
     assert.deepEqual(claims, { ref: 'A4WMMBBT', iat: 1_796_126_400 });
 
     const rawPayload = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'));
@@ -32,21 +32,31 @@ describe('ticketToken signing and verification', () => {
     assert.equal('email' in rawPayload, false);
   });
 
-  it('rejects tampered payloads, altered signatures, wrong secret, and junk input', () => {
-    const valid = signTicketToken('A4WMMBBT', TICKET_SECRET, { now: () => 1_796_126_400_000 });
+  it('rejects tampered payloads, altered signatures, wrong secret, junk input, and future tokens', () => {
+    const nowMs = 1_796_126_400_000;
+    const valid = signTicketToken('A4WMMBBT', TICKET_SECRET, { now: () => nowMs });
+    const futureToken = signTicketToken('A4WMMBBT', TICKET_SECRET, {
+      now: () => nowMs + 5 * 60 * 1000,
+    });
+
+    assert.equal(
+      verifyTicketToken(futureToken, TICKET_SECRET, { now: () => nowMs }),
+      null,
+    );
+
     const [payload, signature] = valid.split('.');
 
     const tamperedPayload = Buffer.from(JSON.stringify({ ref: 'ZZZZZZZZ', iat: 1_796_126_400 })).toString('base64url');
-    assert.equal(verifyTicketToken(`${tamperedPayload}.${signature}`, TICKET_SECRET), null);
+    assert.equal(verifyTicketToken(`${tamperedPayload}.${signature}`, TICKET_SECRET, { now: () => nowMs }), null);
 
     const flippedSig = `${signature.slice(0, -1)}${signature.endsWith('A') ? 'B' : 'A'}`;
-    assert.equal(verifyTicketToken(`${payload}.${flippedSig}`, TICKET_SECRET), null);
+    assert.equal(verifyTicketToken(`${payload}.${flippedSig}`, TICKET_SECRET, { now: () => nowMs }), null);
 
     // Wrong secret (including login AUTH_SECRET) must be rejected
-    assert.equal(verifyTicketToken(valid, AUTH_SECRET), null);
+    assert.equal(verifyTicketToken(valid, AUTH_SECRET, { now: () => nowMs }), null);
 
     for (const junk of ['', 'abc', 'a.b.c', null, undefined]) {
-      assert.equal(verifyTicketToken(junk, TICKET_SECRET), null);
+      assert.equal(verifyTicketToken(junk, TICKET_SECRET, { now: () => nowMs }), null);
     }
   });
 
@@ -145,11 +155,9 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
         const { event, booking } = await createPaidBooking();
         assert.ok(booking.ticketToken);
 
-        // Verify token payload has no PII
         const raw = JSON.parse(Buffer.from(booking.ticketToken.split('.')[0], 'base64url').toString('utf8'));
         assert.deepEqual(Object.keys(raw).sort(), ['iat', 'ref']);
 
-        // Also returned by GET /api/bookings
         const mine = await call('GET', '/api/bookings', { user: 'ada', role: 'attendee' });
         assert.equal(mine.body.bookings[0].ticketToken, booking.ticketToken);
 
@@ -197,7 +205,6 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
       });
 
       it('rejects refunded and cancelled bookings with 409 INVALID_STATE', async () => {
-        // Refunded booking (10 days out -> 100% refund -> status 'refunded')
         const { booking: toRefund } = await createPaidBooking({ startsInDays: 10 });
         await call('POST', `/api/bookings/${toRefund.reference}/cancel`, { user: 'ada', role: 'attendee' });
         assertError(
@@ -206,7 +213,6 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
           'INVALID_STATE',
         );
 
-        // Cancelled paid booking (< 2 days out -> 0% refund -> status 'cancelled')
         const { booking: toCancel } = await createPaidBooking({ startsInDays: 1 });
         await call('POST', `/api/bookings/${toCancel.reference}/cancel`, { user: 'ada', role: 'attendee' });
         assertError(
@@ -290,6 +296,7 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
           assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
           assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
           assert.equal(res.headers.get('x-frame-options'), 'DENY');
+          assert.equal(res.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
         }
       });
     });
@@ -298,7 +305,6 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
       it('returns 429 RATE_LIMITED after exceeding maxRequests on login and check-in, and resets after windowMs', async () => {
         await startServerWith({ rateLimit: { maxRequests: 3, windowMs: 60_000 } });
 
-        // 3 login attempts allowed (401 INVALID_CREDENTIALS), 4th -> 429 RATE_LIMITED
         for (let i = 0; i < 3; i += 1) {
           const res = await call('POST', '/api/auth/login', { body: { email: 'a@b.com', password: 'wrong-password' } });
           assert.equal(res.status, 401);
@@ -309,7 +315,6 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
           'RATE_LIMITED',
         );
 
-        // Check-in has its own independent limiter: 3 allowed (400 INVALID_TICKET), 4th -> 429 RATE_LIMITED
         for (let i = 0; i < 3; i += 1) {
           const res = await call('POST', '/api/checkin', { user: 'door-1', role: 'staff', body: { token: 'bad' } });
           assert.equal(res.status, 400);
@@ -320,7 +325,6 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
           'RATE_LIMITED',
         );
 
-        // Advance past windowMs -> limit resets cleanly
         clock.advance(60_000);
         const afterReset = await call('POST', '/api/checkin', { user: 'door-1', role: 'staff', body: { token: 'bad' } });
         assert.equal(afterReset.status, 400);
@@ -337,9 +341,9 @@ describe('SQLite Build 9 schema migration', () => {
       const legacy = new DatabaseSync(dbPath);
       legacy.exec(`
         CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT, email TEXT UNIQUE, role TEXT, password_hash TEXT);
-        CREATE TABLE events (id TEXT PRIMARY KEY, organizer_id TEXT NOT NULL, title TEXT NOT NULL, city TEXT NOT NULL, venue TEXT NOT NULL DEFAULT '', starts_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft');
+        CREATE TABLE events (id TEXT PRIMARY KEY, organizer_id TEXT NOT NULL, title TEXT NOT NULL, city TEXT NOT NULL, venue TEXT NOT NULL DEFAULT '', starts_at TEXT NOT NULL, status TEXT NOT NULL);
         CREATE TABLE ticket_tiers (id TEXT PRIMARY KEY, event_id TEXT NOT NULL, name TEXT NOT NULL, price_cents INTEGER NOT NULL, capacity INTEGER NOT NULL, sold INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE bookings (id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, event_id TEXT NOT NULL, tier_id TEXT NOT NULL, quantity INTEGER NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, charge_id TEXT, created_at TEXT NOT NULL, paid_at TEXT, cancelled_at TEXT, refund_amount_cents INTEGER, refunded_at TEXT, expired_at TEXT);
+        CREATE TABLE bookings (id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL, event_id TEXT NOT NULL, tier_id TEXT NOT NULL, quantity INTEGER NOT NULL, amount_cents INTEGER NOT NULL, status TEXT NOT NULL, payment_token TEXT, transaction_id TEXT, paid_at TEXT, expires_at TEXT, refund_cents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
       `);
       legacy.close();
 

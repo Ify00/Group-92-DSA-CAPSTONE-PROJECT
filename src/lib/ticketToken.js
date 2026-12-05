@@ -31,7 +31,11 @@ export function signTicketToken(bookingReference, secret, { now = Date.now } = {
 
 // Returns { ref, iat } if valid, or null for any malformed, tampered, or
 // wrongly signed token.
-export function verifyTicketToken(token, secret) {
+export function verifyTicketToken(
+  token,
+  secret,
+  { now = Date.now, clockSkewSeconds = 60 } = {},
+) {
   requireSecret(secret);
   if (typeof token !== 'string') return null;
 
@@ -53,6 +57,9 @@ export function verifyTicketToken(token, secret) {
     if (keys.length !== 2 || keys[0] !== 'iat' || keys[1] !== 'ref') return null;
     if (typeof claims.ref !== 'string' || claims.ref.trim() === '') return null;
     if (!Number.isInteger(claims.iat) || claims.iat < 0) return null;
+
+    const nowSeconds = Math.floor(now() / 1000);
+    if (claims.iat > nowSeconds + clockSkewSeconds) return null;
 
     return { ref: claims.ref, iat: claims.iat };
   } catch {
