@@ -10,7 +10,7 @@ You will build a full-stack ticketing platform over nine weekly Build sessions, 
 2. **Refunds.** When someone cancels, how much money goes back depends on how close the event is, and the seats must be released exactly once.
 3. **Waitlists.** When an event is sold out and a seat frees up, the person who has waited longest is offered it, for a limited time, and then it passes to the next person.
 
-## What you will build
+## What we are building
 
 | Role | What they can do |
 |---|---|
