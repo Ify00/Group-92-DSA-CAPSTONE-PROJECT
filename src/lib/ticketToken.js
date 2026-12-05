@@ -16,7 +16,7 @@ function requireSecret(secret) {
   }
 }
 
-export function signTicketToken(bookingReference, secret, { now = Date.now, clockSkewSeconds = 60 } = {}) {
+export function signTicketToken(bookingReference, secret, { now = Date.now } = {}) {
   requireSecret(secret);
   if (typeof bookingReference !== 'string' || bookingReference.trim() === '') {
     throw new TypeError('bookingReference must be a non-empty string');
@@ -24,8 +24,6 @@ export function signTicketToken(bookingReference, secret, { now = Date.now, cloc
 
   const ref = bookingReference.trim().toUpperCase();
   const iat = Math.floor(now() / 1000);
-      const nowSeconds = Math.floor(now() / 1000);
-    if (claims.iat > nowSeconds + clockSkewSeconds) return null;
   const payload = encode({ ref, iat });
   const signature = sign(payload, secret).toString('base64url');
   return `${payload}.${signature}`;
@@ -33,7 +31,11 @@ export function signTicketToken(bookingReference, secret, { now = Date.now, cloc
 
 // Returns { ref, iat } if valid, or null for any malformed, tampered, or
 // wrongly signed token.
-export function verifyTicketToken(token, secret) {
+export function verifyTicketToken(
+  token,
+  secret,
+  { now = Date.now, clockSkewSeconds = 60 } = {},
+) {
   requireSecret(secret);
   if (typeof token !== 'string') return null;
 
@@ -58,10 +60,6 @@ export function verifyTicketToken(token, secret) {
 
     const nowSeconds = Math.floor(now() / 1000);
     if (claims.iat > nowSeconds + clockSkewSeconds) return null;
-
-
-
-
 
     return { ref: claims.ref, iat: claims.iat };
   } catch {
